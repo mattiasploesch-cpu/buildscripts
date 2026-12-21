@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Dekodiert ein APK/APKM/XAPK mit apktool zu einem Projektordner und packt
-daraus ein ZIP-Asset.
+"""Dekodiert ein APK/APKM/XAPK zu einem Projektordner und packt daraus ein ZIP.
+
+Aufbau des Ergebnisses:
+
+- Ressourcen, Manifest und apktool.yml aus apktool (`-s`: keine Smali-Dateien)
+- Lesbarer Java-Quellcode aus jadx unter `sources/` (kein Smali)
+- metadata.json, README.md
 
 Nur für eigene Apps oder legale Open-Source-Apps ohne fremdes Urheberrecht.
 """
@@ -18,23 +23,28 @@ import tempfile
 import zipfile
 
 TEXT_SUFFIXES = (
+    ".java",
+    ".kt",
+    ".kts",
     ".xml",
-    ".smali",
     ".yml",
     ".yaml",
     ".json",
     ".txt",
     ".properties",
     ".prop",
+    ".pro",
 )
 
 
-def run(cmd: list[str], cwd: str | None = None) -> str:
+def run(cmd: list[str], cwd: str | None = None, check: bool = True) -> str:
     try:
         return subprocess.check_output(
             cmd, cwd=cwd, stderr=subprocess.STDOUT, text=True
         )
     except subprocess.CalledProcessError as exc:
+        if not check:
+            return exc.output or ""
         raise SystemExit(f"Befehl fehlgeschlagen: {' '.join(cmd)}\n{exc.output}") from exc
 
 
@@ -49,6 +59,28 @@ def apktool_cmd() -> list[str]:
         if os.path.isfile(candidate):
             return ["java", "-jar", candidate]
     raise SystemExit("apktool nicht gefunden (Binary oder APKTOOL_JAR setzen).")
+
+
+def jadx_cmd() -> list[str]:
+    tool = shutil.which("jadx")
+    if tool:
+        return [tool]
+    jar = os.environ.get("JADX_JAR", "")
+    if jar and os.path.isfile(jar):
+        return ["java", "-jar", jar]
+    home = os.environ.get("JADX_HOME", "")
+    if home:
+        candidate = os.path.join(home, "lib", "jadx.jar")
+        if os.path.isfile(candidate):
+            return ["java", "-jar", candidate]
+    for candidate in (
+        "/usr/share/jadx/lib/jadx.jar",
+        "/opt/jadx/lib/jadx.jar",
+        "/usr/local/lib/jadx/lib/jadx.jar",
+    ):
+        if os.path.isfile(candidate):
+            return ["java", "-jar", candidate]
+    raise SystemExit("jadx nicht gefunden (Binary, JADX_JAR oder JADX_HOME setzen).")
 
 
 def aapt_badging(apk: str) -> tuple[str, str]:
@@ -101,16 +133,27 @@ def rename_package(project: str, old: str, new: str) -> None:
     old_path = old.replace(".", os.sep)
     new_path = new.replace(".", os.sep)
     for root, dirs, _files in os.walk(project):
-        # smali*/<old_path> -> smali*/<new_path>
+        # sources/<old_path> -> sources/<new_path>
         for dirname in list(dirs):
-            if dirname == "smali" or dirname.startswith("smali_"):
-                candidate = os.path.join(root, dirname, old_path)
+            if dirname == "sources" or dirname == "smali" or dirname.startswith("smali_"):
+                base = os.path.join(root, dirname)
+                candidate = os.path.join(base, old_path)
                 if os.path.isdir(candidate):
-                    target = os.path.join(root, dirname, new_path)
-                    os.makedirs(os.path.dirname(target), exist_ok=True)
-                    if os.path.exists(target):
-                        shutil.rmtree(target)
-                    shutil.move(candidate, target)
+                    target = os.path.join(base, new_path)
+                    # Bei verschachtelten Paketen kann target unter candidate liegen.
+                    os.makedirs(target, exist_ok=True)
+                    for entry in os.listdir(candidate):
+                        src = os.path.join(candidate, entry)
+                        dst = os.path.join(target, entry)
+                        if os.path.exists(dst):
+                            shutil.rmtree(dst) if os.path.isdir(dst) else os.remove(dst)
+                        shutil.move(src, dst)
+                    shutil.rmtree(candidate, ignore_errors=True)
+                    # Leere Elternordner des alten Pfads entfernen.
+                    parent = os.path.dirname(candidate)
+                    while parent != base and os.path.isdir(parent) and not os.listdir(parent):
+                        os.rmdir(parent)
+                        parent = os.path.dirname(parent)
     for root, _dirs, files in os.walk(project):
         for filename in files:
             if not filename.lower().endswith(TEXT_SUFFIXES):
@@ -121,59 +164,36 @@ def rename_package(project: str, old: str, new: str) -> None:
                     data = handle.read()
             except (UnicodeDecodeError, OSError):
                 continue
-            if old in data:
+            old_slash = old.replace(".", "/")
+            new_slash = new.replace(".", "/")
+            updated = data.replace(old, new).replace(old_slash, new_slash)
+            if updated != data:
                 with open(path, "w", encoding="utf-8") as handle:
-                    handle.write(data.replace(old, new))
+                    handle.write(updated)
 
 
-def write_support_files(project: str, package: str, app_name: str, original: str, splits: list[str]) -> None:
+def count_sources(project: str) -> int:
+    total = 0
+    sources = os.path.join(project, "sources")
+    for _root, _dirs, files in os.walk(sources):
+        total += sum(1 for name in files if name.lower().endswith((".java", ".kt")))
+    return total
+
+
+def write_support_files(project: str, package: str, app_name: str, original_package: str, original_file: str, splits: list[str]) -> None:
     metadata = {
         "package": package,
         "appName": app_name,
-        "originalPackage": original,
+        "originalPackage": original_package,
         "splits": splits,
-        "source": os.path.basename(original),
+        "source": os.path.basename(original_file),
+        "format": "java-sources",
+        "decompiler": "jadx",
         "note": "Nur für eigene Apps oder legale Open-Source-Apps. Keine Cracks/Mods.",
     }
     with open(os.path.join(project, "metadata.json"), "w", encoding="utf-8") as handle:
         json.dump(metadata, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
-
-    build_sh = os.path.join(project, "build.sh")
-    with open(build_sh, "w", encoding="utf-8") as handle:
-        handle.write(
-            """#!/usr/bin/env bash
-# Baut das dekodierte Projekt zurück zu einer signierten APK.
-set -euo pipefail
-cd "$(dirname "$0")"
-APKTOOL="${APKTOOL:-apktool}"
-OUT="dist"
-mkdir -p "$OUT"
-"$APKTOOL" b . -o "$OUT/app-unsigned.apk"
-BT="$(dirname "$(command -v aapt 2>/dev/null || echo /usr/bin/aapt)")"
-ZIPALIGN="${ZIPALIGN:-$(ls /opt/android-sdk/build-tools/*/zipalign /usr/local/lib/android/sdk/build-tools/*/zipalign 2>/dev/null | tail -1 || command -v zipalign)}"
-APKSIGNER="${APKSIGNER:-$(ls /opt/android-sdk/build-tools/*/apksigner /usr/local/lib/android/sdk/build-tools/*/apksigner 2>/dev/null | tail -1 || command -v apksigner)}"
-if [ -n "${ZIPALIGN:-}" ]; then
-  "$ZIPALIGN" -f 4 "$OUT/app-unsigned.apk" "$OUT/app-aligned.apk"
-else
-  cp "$OUT/app-unsigned.apk" "$OUT/app-aligned.apk"
-fi
-KEYSTORE="${KEYSTORE:-$HOME/.android/debug.keystore}"
-if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \\
-    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \\
-    -dname "CN=Android Debug,O=Android,C=US"
-fi
-if [ -n "${APKSIGNER:-}" ]; then
-  "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \\
-    --out "$OUT/app-signed.apk" "$OUT/app-aligned.apk"
-  echo "Fertig: $OUT/app-signed.apk"
-else
-  echo "apksigner fehlt; unsignierte APK: $OUT/app-aligned.apk"
-fi
-"""
-        )
-    os.chmod(build_sh, 0o755)
 
     readme = os.path.join(project, "README.md")
     with open(readme, "w", encoding="utf-8") as handle:
@@ -181,23 +201,24 @@ fi
             f"""# {app_name} – Dekodiertes Projekt
 
 - Paket: `{package}`
-- Originaldatei: `{os.path.basename(original)}`
+- Originaldatei: `{os.path.basename(original_file)}`
 - Weitere Splits: {', '.join(splits) if splits else 'keine'}
+
+## Inhalt
+
+- `sources/` – lesbarer Java-Quellcode aus jadx (kein Smali)
+- `AndroidManifest.xml`, `res/`, `assets/`, `lib/` – Ressourcen aus apktool
+- `apktool.yml` – Metadaten für apktool
 
 ## Bauen
 
-```bash
-./build.sh
-```
+Das ZIP enthält keinen Smali-Code. Zum Bauen:
 
-Oder manuell:
+1. Eigenes Android-Projekt anlegen (Kotlin/Java, z. B. wie
+   `mattiasploesch-cpu/netflixed`) und den Code aus `sources/` übernehmen, oder
+2. apktool mit Smali nutzen (`apktool d -f base.apk`), dann `apktool b`.
 
-```bash
-apktool b . -o app-unsigned.apk
-zipalign -f 4 app-unsigned.apk app-aligned.apk
-apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android \\
-  --key-pass pass:android --out app-signed.apk app-aligned.apk
-```
+Ressourcen und Manifest können mit apktool gepflegt werden.
 
 ## Rechtlicher Hinweis
 
@@ -229,11 +250,41 @@ def main() -> int:
         work_root = os.path.join(tmpdir, "work")
         os.makedirs(work_root)
         project_tmp = os.path.join(work_root, "project")
-        cmd = apktool_cmd() + ["d", "-f", "-o", project_tmp, apk]
+
+        # apktool ohne Quellcode (-s): nur Manifest, Ressourcen, Assets, libs.
+        cmd = apktool_cmd() + ["d", "-f", "-s", "-o", project_tmp, apk]
         print("+", " ".join(cmd))
         run(cmd)
 
-        # Paket/Label aus apktool.yml, falls aapt fehlt.
+        # jadx erzeugt lesbaren Java-Quellcode statt Smali.
+        # -d project_tmp legt project_tmp/sources/<paketpfad> an.
+        jcmd = jadx_cmd() + ["--no-res", "-d", project_tmp, apk]
+        print("+", " ".join(jcmd))
+        # jadx liefert bei einzelnen nicht dekompilierbaren Methoden einen
+        # Fehlercode, schreibt aber trotzdem die Quellen. Nur ohne Ergebnis
+        # abbrechen.
+        out = run(jcmd, check=False)
+        if not os.path.isdir(os.path.join(project_tmp, "sources")) or count_sources(project_tmp) == 0:
+            raise SystemExit(f"jadx hat keinen Quellcode erzeugt.\n{out}")
+
+        # Sicherstellen, dass keine Smali-Ordner und keine DEX-Dateien im ZIP landen.
+        for root, dirs, files in os.walk(project_tmp):
+            for dirname in list(dirs):
+                if dirname == "smali" or dirname.startswith("smali_"):
+                    shutil.rmtree(os.path.join(root, dirname))
+                    dirs.remove(dirname)
+            for filename in files:
+                if re.fullmatch(r"classes\d*\.dex", filename):
+                    os.remove(os.path.join(root, filename))
+
+        # Paket aus AndroidManifest.xml oder apktool.yml, falls aapt fehlt.
+        if not original_package:
+            manifest = os.path.join(project_tmp, "AndroidManifest.xml")
+            if os.path.isfile(manifest):
+                text = open(manifest, encoding="utf-8", errors="ignore").read()
+                match = re.search(r'package="([^"]+)"', text)
+                if match:
+                    original_package = match.group(1)
         if not original_package:
             yml = os.path.join(project_tmp, "apktool.yml")
             if os.path.isfile(yml):
@@ -254,9 +305,10 @@ def main() -> int:
 
         print(f"Original: {original_package} ({original_label})")
         print(f"Ziel:     {target_package} ({app_name})")
+        print(f"Quellen:  {count_sources(project_tmp)} Java-Dateien")
 
         rename_package(project_tmp, original_package, target_package)
-        write_support_files(project_tmp, target_package, app_name, path, splits)
+        write_support_files(project_tmp, target_package, app_name, original_package, path, splits)
 
         folder_name = target_package
         project_final = os.path.join(work_root, folder_name)

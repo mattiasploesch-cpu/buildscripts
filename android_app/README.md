@@ -5,8 +5,10 @@ Werkzeuge für den APK-Import:
 - `deny-packages.txt` – Sperrmuster für Paketnamen, Dateinamen und Mod-Quellen.
 - `scripts/check_legal.py` – prüft die Rechte-Erklärung im PR-Text und die
   Sperrmuster.
-- `scripts/disassemble.py` – dekodiert `.apk/.apkm/.xapk` mit apktool, benennt
-  das Paket um, erzeugt `build.sh`, `README.md`, `metadata.json` und ein ZIP.
+- `scripts/disassemble.py` – dekodiert `.apk/.apkm/.xapk` mit apktool
+  (Ressourcen, Manifest, `-s` ohne Smali) und jadx (Java-Quellcode unter
+  `sources/`), benennt das Paket um und erzeugt `README.md`, `metadata.json`
+  und ein ZIP. Das ZIP enthält kein Smali.
 
 ## Aufruf
 
