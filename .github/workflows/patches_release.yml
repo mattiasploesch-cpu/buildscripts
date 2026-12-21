@@ -24,6 +24,34 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Maven-Central-Spiegel einrichten
+        # Maven Central antwortet auf GitHub-Runnern oft mit 429 (Too Many Requests).
+        # Der Google-Spiegel liefert dieselben Artefakte ohne Rate-Limit.
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = uri(mirror) }
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url = uri(mirror) }
+                  }
+              }
+              repositories {
+                  maven { url = uri(mirror) }
+              }
+          }
+          EOF
+          cat "$HOME/.gradle/init.d/maven-mirror.gradle"
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
