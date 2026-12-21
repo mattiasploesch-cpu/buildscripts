@@ -45,38 +45,151 @@ jobs:
           EOF
           cat "$HOME/.gradle/init.d/maven-mirror.gradle"
 
+      - name: Resolve version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            raw="${REF_NAME#v}"
+            # vX.Y.Z (auch vX.Y.Z.W) = normales Release.
+            # vX.Y.Z-dev* = Vorabrelease (Prerelease).
+            if [[ ! "$raw" =~ ^([0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?)(-(dev[0-9A-Za-z._-]*))?$ ]]; then
+              echo "::error::Ungültige Version: $raw (erlaubt: X.Y.Z oder X.Y.Z-dev*)"
+              exit 2
+            fi
+            base="${BASH_REMATCH[1]}"
+            suffix="${BASH_REMATCH[3]:-}"
+            version="$base$suffix"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "tag_release=true" >> "$GITHUB_OUTPUT"
+            if [ -n "$suffix" ]; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
+            echo "Tag-Release: v$version, prerelease=${suffix:-nein}"
+          else
+            echo "tag_release=false" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "Branch-Release über semantic-release"
+          fi
+
       - name: Setup Node.js
+        if: steps.version.outputs.tag_release != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
           cache: 'npm'
 
       - name: Install dependencies
+        if: steps.version.outputs.tag_release != 'true'
         run: npm install
+
+      - name: Build patches from tag
+        if: steps.version.outputs.tag_release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./gradlew :patches:buildAndroid :patches:generatePatchesList --no-daemon -Pversion="$VERSION"
+          ls -la patches/build/libs
 
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc
       - name: Release
+        if: steps.version.outputs.tag_release != 'true'
         uses: cycjimmy/semantic-release-action@v8
         id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MORPHE_SIGNING_KEY: ${{ secrets.MORPHE_SIGNING_KEY }}
 
-      - name: Attest
-        if: steps.release.outputs.new_release_published == 'true'
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-name: 'Morphe Patches ${{ steps.release.outputs.new_release_git_tag }}'
-          subject-path: patches/build/libs/patches-*.mpp
-
       # Always verify compilation when semantic-release did not publish a release.
       # This covers non-main/dev branches, chore commits, docs commits, etc.
       - name: Verify project compiles
-        if: steps.release.outputs.new_release_published != 'true'
+        if: steps.version.outputs.tag_release != 'true' && steps.release.outputs.new_release_published != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :patches:buildAndroid clean --no-daemon
+        run: ./gradlew :patches:buildAndroid --no-daemon
+
+      - name: Prepare release files
+        env:
+          VERSION: ${{ steps.version.outputs.version || steps.release.outputs.new_release_version || '' }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${VERSION:-$(sed -n 's/^version *= *//p' gradle.properties | head -1)}"
+          mpp=""
+          if [ -f "patches/build/libs/patches-${version}.mpp" ]; then
+            mpp="patches/build/libs/patches-${version}.mpp"
+          else
+            mpp="$(find patches/build/libs -maxdepth 1 -name 'patches-*.mpp' \
+              ! -name '*-sources.mpp' ! -name '*-javadoc.mpp' -print 2>/dev/null \
+              | sort | tail -1 || true)"
+          fi
+          if [ -z "$mpp" ]; then
+            echo "::error::Keine .mpp-Datei in patches/build/libs gefunden."
+            ls -la patches/build/libs || true
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$mpp" dist/
+          cp patches-list.json dist/patches-list.json 2>/dev/null || true
+          python3 - "$version" "$REPO" <<'PY'
+          import json, os, sys
+          version, repo = sys.argv[1], sys.argv[2]
+          list_path = "dist/patches-list.json"
+          if os.path.exists(list_path):
+              with open(list_path, encoding="utf-8") as handle:
+                  data = json.load(handle)
+              data["version"] = version
+              with open(list_path, "w", encoding="utf-8") as handle:
+                  json.dump(data, handle, indent=2, ensure_ascii=False)
+                  handle.write("\n")
+          with open("patches-bundle.json", encoding="utf-8") as handle:
+              bundle = json.load(handle)
+          bundle["version"] = version
+          bundle["download_url"] = f"https://github.com/{repo}/releases/download/v{version}/patches-{version}.mpp"
+          with open("dist/patches-bundle.json", "w", encoding="utf-8") as handle:
+              json.dump(bundle, handle, indent=2, ensure_ascii=False)
+              handle.write("\n")
+          PY
+          (cd dist && sha256sum *.mpp *.json > SHA256SUMS && cat SHA256SUMS)
+          ls -la dist
+
+      - name: Upload patch artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: morphe-patches
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attest build provenance
+        if: steps.version.outputs.tag_release == 'true' || steps.release.outputs.new_release_published == 'true'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: 'Morphe Patches ${{ github.ref_name }}'
+          subject-path: dist/*.mpp
+
+      - name: Publish tag release
+        if: steps.version.outputs.tag_release == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.version.outputs.prerelease != 'true' }}
+          files: |
+            dist/*.mpp
+            dist/patches-list.json
+            dist/patches-bundle.json
+            dist/SHA256SUMS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Keeps dev in sync with every change to main, with or without a release.
   # This must run after the release job, because release commits do not trigger workflows.
