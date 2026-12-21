@@ -38,14 +38,7 @@ jobs:
               settings.pluginManagement.repositories {
                   maven { url = uri(mirror) }
               }
-          }
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url = uri(mirror) }
-                  }
-              }
-              repositories {
+              settings.dependencyResolutionManagement.repositories {
                   maven { url = uri(mirror) }
               }
           }
