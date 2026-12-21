@@ -1,0 +1,19 @@
+- name: android app
+  color: "3ddc84"
+  description: "PR mit APK/APKM/XAPK in import/ dekodieren"
+
+- name: legal-check-failed
+  color: "e11d21"
+  description: "Rechte-Check oder Sperrlisten-Check fehlgeschlagen"
+
+- name: needs-info
+  color: "d4c5f9"
+  description: "Weitere Angaben werden benötigt"
+
+- name: enhancement
+  color: "a2eeef"
+  description: "Neue Funktion oder Verbesserung"
+
+- name: bug
+  color: "d73a4a"
+  description: "Etwas funktioniert nicht wie erwartet"

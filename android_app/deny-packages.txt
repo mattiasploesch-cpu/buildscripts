@@ -1,0 +1,32 @@
+# Pakete/Muster, die der Import-Workflow NIEMALS verarbeitet.
+# Eine Zeile pro Muster; * ist ein Platzhalter (fnmatch).
+# Der Check ist ein Schutznetz, keine Rechtsberatung. Die Rechte-Erklärung im
+# PR bleibt verbindlich.
+com.apkmody.*
+*apkmody*
+*nfpremium*
+com.netflix.mediaclient
+com.spotify.music
+com.google.android.youtube
+com.google.android.gms
+com.android.vending
+com.whatsapp
+com.instagram.android
+com.facebook.katana
+com.zhiliaoapp.musically
+com.tiktok.trill
+org.telegram.messenger
+com.discord
+# Kennungen bekannter Mod-/Crack-Quellen
+*modyolo*
+*liteapks*
+*apkcombo*
+*rexdl*
+*apkpure*
+# DRM-/Bezahl-Apps (Beispiele, bei Bedarf ergänzen)
+com.hbo.hbonow
+com.disney.disneyplus
+com.amazon.avod.thirdpartyclient
+com.primevideo
+com.apple.atve.androidtv.appletv
+com.spotify.music

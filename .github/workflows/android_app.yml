@@ -1,0 +1,139 @@
+name: Android app build (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: "Kurzname für Artifact-Namen, z. B. netflixed"
+        type: string
+        default: androidapp
+      module:
+        description: "Gradle-Modul, Standard :app"
+        type: string
+        default: ":app"
+      gradle_property_prefix:
+        description: "Präfix der Gradle-Properties, z. B. netflixed"
+        type: string
+        default: netflixed
+      version_name:
+        description: "Optionaler versionName"
+        type: string
+        default: ""
+      version_code:
+        description: "Optionaler versionCode"
+        type: string
+        default: ""
+      suffix:
+        description: "Optionaler versionName-Suffix (nightly)"
+        type: string
+        default: ""
+      play:
+        description: "Auch das Play-Store-Bundle bauen"
+        type: boolean
+        default: true
+      upload_artifacts:
+        description: "APK/AAB/Lint/Checksums als Artifacts hochladen"
+        type: boolean
+        default: true
+      runs_on:
+        description: "Runner-Label"
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & lint
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 35
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build, lint and package once
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          MODULE: ${{ inputs.module }}
+          PREFIX: ${{ inputs.gradle_property_prefix }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          SUFFIX: ${{ inputs.suffix }}
+          PLAY: ${{ inputs.play }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          args=()
+          if [[ -n "$VERSION_NAME" ]]; then
+            args+=("-P${PREFIX}.versionName=$VERSION_NAME")
+          fi
+          if [[ -n "$VERSION_CODE" ]]; then
+            args+=("-P${PREFIX}.versionCode=$VERSION_CODE")
+          fi
+          if [[ -n "$SUFFIX" ]]; then
+            args+=("-P${PREFIX}.versionNameSuffix=$SUFFIX")
+          fi
+          tasks=("${MODULE}:assembleDebug" "${MODULE}:lintDebug" "${MODULE}:assembleRelease")
+          if [[ "$PLAY" == "true" ]]; then
+            tasks+=("${MODULE}:bundlePlaystore")
+          fi
+          ./gradlew --no-daemon "${tasks[@]}" "${args[@]}"
+          if [[ -x scripts/build-release.sh ]]; then
+            ./scripts/build-release.sh --checksums-only
+          fi
+
+      - name: Upload debug APK
+        if: ${{ inputs.upload_artifacts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.app_name }}-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload release APK
+        if: ${{ inputs.upload_artifacts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.app_name }}-release
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Upload Play bundle
+        if: ${{ inputs.upload_artifacts && inputs.play }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.app_name }}-aab
+          path: dist/*.aab
+          if-no-files-found: error
+
+      - name: Upload lint report
+        if: ${{ inputs.upload_artifacts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.sarif
+          if-no-files-found: warn
+
+      - name: Upload checksums
+        if: ${{ inputs.upload_artifacts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: |
+            dist/SHA256SUMS
+            dist/update.json
+          if-no-files-found: warn
