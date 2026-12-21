@@ -1,0 +1,16 @@
+name: PR labeler
+
+on:
+  workflow_call:
+# pull_request_target is used only because the labeler reads changed file names
+# through the API. This workflow never checks out or executes PR code.
+
+jobs:
+  label:
+    name: Label by area
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/labeler@v5
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          sync-labels: true

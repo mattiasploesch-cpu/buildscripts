@@ -1,0 +1,18 @@
+name: Dependency review
+
+on:
+  workflow_call:
+
+jobs:
+  review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/dependency-review-action@v4
+        # Dependency graph is not enabled for this repository yet; keep the
+        # workflow visible without blocking unrelated PRs.
+        continue-on-error: true
+        with:
+          config-file: ./.github/dependency-review-config.yml

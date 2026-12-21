@@ -1,0 +1,19 @@
+name: Welcome
+
+on:
+  workflow_call:
+
+jobs:
+  welcome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/first-interaction@v3
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          issue_message: >
+            Danke für dein erstes Issue! Bitte prüfe, ob alle Pflichtfelder
+            ausgefüllt sind und ob Logs bzw. der Stacktrace beiliegen.
+          pr_message: >
+            Danke für deinen ersten Pull Request! Bitte stelle sicher, dass
+            `./gradlew :app:assembleDebug` lokal läuft und die Checkliste im
+            PR-Template ausgefüllt ist.

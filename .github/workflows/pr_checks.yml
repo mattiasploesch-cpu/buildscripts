@@ -1,0 +1,48 @@
+name: PR checks (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        type: string
+        default: netflixed
+      gradle_property_prefix:
+        type: string
+        default: netflixed
+      play:
+        type: boolean
+        default: true
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+          requireScope: false
+          subjectPattern: ^[A-Z].+$
+          subjectPatternError: |
+            Der PR-Titel muss mit einem Großbuchstaben beginnen.
+            Beispiel: "feat: Erste Oberfläche hinzufügen"
+
+  build:
+    name: Build & lint
+    uses: mattiasploesch-cpu/buildscripts/.github/workflows/android_app.yml@main
+    with:
+      app_name: ${{ inputs.app_name }}
+      gradle_property_prefix: ${{ inputs.gradle_property_prefix }}
+      play: ${{ inputs.play }}
+      upload_artifacts: false

@@ -1,0 +1,40 @@
+name: CodeQL
+
+on:
+  workflow_call:
+
+jobs:
+  analyze:
+    name: Analyze Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          # 'tools' no longer exists in current SDK cmdline-tools; the runner
+          # already has platforms/build-tools for compileSdk 36.
+          packages: "platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile for analysis
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:java-kotlin"

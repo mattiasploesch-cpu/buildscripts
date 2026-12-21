@@ -5,16 +5,43 @@ Wiederverwendbare Build- und Import-Workflows für die Android-Projekte von
 
 ## Inhalt
 
-- `.github/workflows/android_app.yml` – wiederverwendbarer Build-Workflow
-  (`workflow_call`). Wird von anderen Repos per `uses:` eingebunden.
 - `.github/workflows/apk-import.yml` – PR-Import: dekodiert `.apk`, `.apkm`,
   `.xapk` aus `import/` und veröffentlicht ZIP-Assets.
 - `android_app/` – Skripte und Sperrliste für den Import.
 - `import/` – Ablage für APK-Dateien in PRs.
 
-## Wiederverwendbarer Workflow
+## Wiederverwendbare Workflows
 
-Im Ziel-Repo:
+Alle wiederverwendbaren Workflows (`workflow_call`) liegen hier im Repo
+`mattiasploesch-cpu/buildscripts`. Die App-Repos (z. B. `netflixed`,
+`mattis-patches`) enthalten nur dünne Aufrufer mit Trigger, `permissions`,
+`with:`, `secrets: inherit` und
+`uses: mattiasploesch-cpu/buildscripts/.github/workflows/<name>.yml@main`.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `android_app.yml` | Android Build, Lint, APK/AAB/Artifacts |
+| `pr_checks.yml` | PR-Titel prüfen + Build & Lint |
+| `release.yml` | Netflixed-Release (Tag `vX.Y.Z` normal, `vX.Y.Z-dev*` Prerelease) |
+| `nightly.yml` | Nightly-Pre-Release |
+| `codeql.yml` | CodeQL (java-kotlin) |
+| `wrapper_validation.yml` | Gradle-Wrapper prüfen |
+| `pr_labeler.yml`, `pr_size.yml`, `auto_assign.yml`, `welcome.yml` | PR/Issue-Helfer |
+| `version_preview.yml` | Nächste Version als PR-Kommentar |
+| `stale.yml`, `lock_threads.yml` | Inaktive Issues/PRs pflegen |
+| `scorecard.yml` | OpenSSF Scorecard |
+| `dependency_review.yml`, `dependency_submission.yml` | Abhängigkeiten prüfen/übermitteln |
+| `label_sync.yml` | Labels aus `.github/labels.yml` synchronisieren |
+| `access_audit.yml` | Rechte-Audit gegen `.github/access-policy.json` |
+| `patches_release.yml` | Morphe-Patches-Release (semantic-release) + Backmerge |
+| `issue_triage.yml` | KI-Issue-Triage (OpenRouter) |
+| `open_pull_request.yml` | PR `dev` → `main` öffnen |
+
+Die Skripte und Konfigurationsdateien (`.github/labels.yml`,
+`.github/auto-assign.yml`, `.github/access-policy.json`, `scripts/`) bleiben
+im aufrufenden Repo.
+
+Im Ziel-Repo (Beispiel `netflixed`):
 
 ```yaml
 jobs:
@@ -28,9 +55,12 @@ jobs:
       upload_artifacts: true
 ```
 
-Unterstützte Eingaben: `app_name`, `module`, `gradle_property_prefix`,
-`version_name`, `version_code`, `suffix`, `play`, `upload_artifacts`,
-`runs_on`.
+## Release-Tags (netflixed)
+
+| Tag | Ergebnis |
+| --- | --- |
+| `vX.Y.Z` (auch `vX.Y.Z.W`) | normales Release, `make_latest = true` |
+| `vX.Y.Z-dev*` (z. B. `v1.2.3-dev.1`) | Vorabrelease (`prerelease = true`) |
 
 ## APK-Import per PR
 
