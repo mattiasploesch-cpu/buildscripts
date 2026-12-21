@@ -139,7 +139,7 @@ jobs:
           cp "$mpp" dist/
           cp patches-list.json dist/patches-list.json 2>/dev/null || true
           python3 - "$version" "$REPO" <<'PY'
-          import json, os, sys
+          import datetime, json, os, sys
           version, repo = sys.argv[1], sys.argv[2]
           list_path = "dist/patches-list.json"
           if os.path.exists(list_path):
@@ -152,11 +152,39 @@ jobs:
           with open("patches-bundle.json", encoding="utf-8") as handle:
               bundle = json.load(handle)
           bundle["version"] = version
+          bundle["created_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
           bundle["download_url"] = f"https://github.com/{repo}/releases/download/v{version}/patches-{version}.mpp"
           with open("dist/patches-bundle.json", "w", encoding="utf-8") as handle:
               json.dump(bundle, handle, indent=2, ensure_ascii=False)
               handle.write("\n")
           PY
+
+      - name: Commit patches bundle and list to repo (tag release)
+        if: steps.version.outputs.tag_release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$PRERELEASE" = "true" ]; then
+            branch=dev
+          else
+            branch=main
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "$branch"
+          git checkout -B "$branch" "origin/$branch"
+          cp dist/patches-bundle.json patches-bundle.json
+          cp dist/patches-list.json patches-list.json
+          git add patches-bundle.json patches-list.json
+          if git diff --cached --quiet; then
+            echo "Keine Änderung an patches-bundle.json/patches-list.json."
+          else
+            git commit -m "chore: Update patches bundle for v$VERSION [skip ci]"
+            git push origin "$branch"
+            echo "patches-bundle.json und patches-list.json auf $branch aktualisiert."
+          fi
           (cd dist && sha256sum *.mpp *.json > SHA256SUMS && cat SHA256SUMS)
           ls -la dist
 
