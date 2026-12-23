@@ -115,6 +115,21 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid --no-daemon
 
+      - name: Release-Notizen erzeugen (Tag-Release)
+        if: steps.version.outputs.tag_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$tag" --jq .body > release-notes.md 2>/dev/null; then
+            echo "Release v${VERSION}" > release-notes.md
+          fi
+          echo "--- release notes ---"
+          cat release-notes.md
+
       - name: Prepare release files
         env:
           VERSION: ${{ steps.version.outputs.version || steps.release.outputs.new_release_version || '' }}
@@ -154,6 +169,11 @@ jobs:
           bundle["version"] = version
           bundle["created_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
           bundle["download_url"] = f"https://github.com/{repo}/releases/download/v{version}/patches-{version}.mpp"
+          if os.path.exists("release-notes.md"):
+              with open("release-notes.md", encoding="utf-8") as handle:
+                  notes = handle.read().strip()
+              if notes:
+                  bundle["description"] = notes
           with open("dist/patches-bundle.json", "w", encoding="utf-8") as handle:
               json.dump(bundle, handle, indent=2, ensure_ascii=False)
               handle.write("\n")
