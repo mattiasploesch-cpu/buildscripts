@@ -171,9 +171,29 @@ jobs:
           bundle["download_url"] = f"https://github.com/{repo}/releases/download/v{version}/patches-{version}.mpp"
           if os.path.exists("release-notes.md"):
               with open("release-notes.md", encoding="utf-8") as handle:
-                  notes = handle.read().strip()
-              if notes:
-                  bundle["description"] = notes
+                  current_notes = handle.read().strip()
+          else:
+              current_notes = (bundle.get("description") or "").strip()
+          lines = current_notes.splitlines()
+          if lines and lines[0].startswith("## "):
+              lines = lines[1:]
+              while lines and not lines[0].strip():
+                  lines = lines[1:]
+          notes_body = "\n".join(lines).strip() or f"Release v{version}"
+          today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+          section = f"## v{version} ({today})\n\n{notes_body}\n"
+          changelog = ""
+          if os.path.exists("CHANGELOG.md"):
+              with open("CHANGELOG.md", encoding="utf-8") as handle:
+                  changelog = handle.read()
+          marker = f"## v{version} ("
+          if marker not in changelog:
+              changelog = section + ("\n" + changelog if changelog.strip() else "")
+          with open("CHANGELOG.md", "w", encoding="utf-8") as handle:
+              handle.write(changelog)
+          with open("dist/CHANGELOG.md", "w", encoding="utf-8") as handle:
+              handle.write(changelog)
+          bundle["description"] = changelog
           with open("dist/patches-bundle.json", "w", encoding="utf-8") as handle:
               json.dump(bundle, handle, indent=2, ensure_ascii=False)
               handle.write("\n")
@@ -199,11 +219,12 @@ jobs:
           git checkout -B "$target" "origin/$target"
           cp dist/patches-bundle.json patches-bundle.json
           if [ -f dist/patches-list.json ]; then cp dist/patches-list.json patches-list.json; fi
-          if git diff --quiet -- patches-bundle.json patches-list.json; then
-            echo "Keine Aenderungen an Bundle/Liste."
+          if [ -f dist/CHANGELOG.md ]; then cp dist/CHANGELOG.md CHANGELOG.md; fi
+          if git diff --quiet -- patches-bundle.json patches-list.json CHANGELOG.md; then
+            echo "Keine Aenderungen an Bundle/Liste/Changelog."
             exit 0
           fi
-          git add patches-bundle.json patches-list.json
+          git add patches-bundle.json patches-list.json CHANGELOG.md
           git commit -m "chore: Release-Dateien fuer v${VERSION} aktualisieren [skip ci]"
           git push origin "$target"
 
