@@ -225,7 +225,7 @@ jobs:
             exit 0
           fi
           git add patches-bundle.json patches-list.json CHANGELOG.md
-          git commit -m "chore: Release-Dateien fuer v${VERSION} aktualisieren [skip ci]"
+          git commit -m "chore: Release-Dateien fuer v${VERSION} aktualisieren"
           git push origin "$target"
 
       - name: Upload patch artifacts
